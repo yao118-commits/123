@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>數獨遊戲 (Sudoku)</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --board-color: #1f2937; /* Gray-800 */
+            --cell-fixed-bg: #e5e7eb; /* Gray-200 */
+            --cell-user-bg: #f9fafb; /* Gray-50 */
+            --cell-error-bg: #fee2e2; /* Red-100 */
+            --cell-error-text: #dc2626; /* Red-600 */
+            --cell-fixed-text: #1f2937; /* Gray-800 */
+            --cell-user-text: #1d4ed8; /* Blue-700 */
+            --border-normal: 1px solid #9ca3af; /* Gray-400 */
+            --border-thick: 3px solid var(--board-color);
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6; /* Gray-100 */
+            min-height: 100vh;
+        }
+
+        /* 自定義網格線樣式 */
+        .grid-cell {
+            aspect-ratio: 1 / 1; /* 保持方形 */
+            border: var(--border-normal);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem; /* 大字體 */
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.2s, border-color 0.2s;
+        }
+
+        /* 數獨的 3x3 方塊粗線 */
+        .grid-cell:nth-child(3n) {
+            border-right: var(--border-thick);
+        }
+
+        .grid-cell:nth-child(9n) {
+            border-right: var(--border-normal); /* 邊緣回到正常線 */
+        }
+
+        .row-group-end {
+            border-bottom: var(--border-thick);
+        }
+
+        /* 修正板塊底部邊緣 */
+        #sudoku-board > div:nth-child(9) .grid-cell {
+            border-bottom: var(--border-normal);
+        }
+        
+        /* 輸入框樣式 */
+        .cell-input {
+            width: 100%;
+            height: 100%;
+            text-align: center;
+            border: none;
+            outline: none;
+            background-color: transparent;
+            color: var(--cell-user-text);
+            font-size: 1.5rem;
+            font-weight: 600;
+        }
+
+        /* 預設數字（線索）樣式 */
+        .fixed-cell {
+            background-color: var(--cell-fixed-bg);
+            color: var(--cell-fixed-text);
+            font-weight: 800; /* 加粗 */
+            pointer-events: none; /* 不可點擊輸入 */
+        }
+
+        /* 使用者輸入的樣式 */
+        .user-cell {
+            background-color: var(--cell-user-bg);
+        }
+
+        /* 錯誤提示樣式 */
+        .error-cell {
+            background-color: var(--cell-error-bg) !important;
+        }
+        
+        .error-cell .cell-input {
+            color: var(--cell-error-text) !important;
+        }
+    </style>
+</head>
+<body class="p-4 flex flex-col items-center">
+
+    <div class="max-w-xl w-full mx-auto p-6 bg-white shadow-2xl rounded-xl">
+        <h1 class="text-4xl font-extrabold text-gray-900 text-center mb-6">數獨挑戰</h1>
+        
+        <!-- 數獨棋盤容器 -->
+        <div id="sudoku-board" class="grid grid-cols-9 aspect-square border-4 border-gray-800 rounded-lg overflow-hidden">
+            <!-- 棋盤將由 JavaScript 填充 -->
+        </div>
+
+        <!-- 狀態與控制區 -->
+        <div class="mt-8 flex flex-col sm:flex-row justify-between items-center space-y-4 sm:space-y-0">
+            
+            <!-- 狀態訊息 -->
+            <div id="status-message" class="text-lg font-semibold text-gray-700 w-full sm:w-auto text-center sm:text-left">
+                等待開始...
+            </div>
+
+            <!-- 控制按鈕 -->
+            <div class="flex space-x-4 w-full sm:w-auto justify-center">
+                <button id="check-button" class="px-6 py-3 bg-indigo-600 text-white font-bold rounded-lg hover:bg-indigo-700 transition duration-150 shadow-md active:scale-95">
+                    檢查答案
+                </button>
+                <button id="new-game-button" class="px-6 py-3 bg-gray-500 text-white font-bold rounded-lg hover:bg-gray-600 transition duration-150 shadow-md active:scale-95">
+                    新遊戲
+                </button>
+            </div>
+        </div>
+
+        <!-- 說明 -->
+        <div class="mt-6 p-4 bg-indigo-50 rounded-lg text-sm text-indigo-800">
+            <p class="font-bold mb-2">💡 遊戲說明：</p>
+            <ul class="list-disc list-inside space-y-1">
+                <li>將數字 1-9 填入空格中。</li>
+                <li>每行、每列、每個 3x3 小方塊內的數字都必須是唯一的。</li>
+                <li>當您輸入數字時，如果違反了數獨規則，該格子會變為紅色。</li>
+                <li>點擊「檢查答案」來確認您是否完全正確地完成了整個數獨。</li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- 模態框 (用於顯示成功/錯誤訊息) -->
+    <div id="modal-overlay" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50">
+        <div id="modal-content" class="bg-white p-8 rounded-lg shadow-xl max-w-sm w-full text-center">
+            <h3 id="modal-title" class="text-2xl font-bold mb-4 text-gray-800"></h3>
+            <p id="modal-body" class="text-gray-600 mb-6"></p>
+            <button id="modal-close-button" class="px-6 py-2 bg-indigo-600 text-white font-semibold rounded-md hover:bg-indigo-700 transition duration-150">關閉</button>
+        </div>
+    </div>
+
+    <script>
+        // 數獨遊戲邏輯
+        
+        // 數獨謎題 (0 代表空白)
+        const puzzle = [
+            [5,3,0,0,7,0,0,0,0],
+            [6,0,0,1,9,5,0,0,0],
+            [0,9,8,0,0,0,0,6,0],
+            [8,0,0,0,6,0,0,0,3],
+            [4,0,0,8,0,3,0,0,1],
+            [7,0,0,0,2,0,0,0,6],
+            [0,6,0,0,0,0,2,8,0],
+            [0,0,0,4,1,9,0,0,5],
+            [0,0,0,0,8,0,0,7,9]
+        ];
+
+        // 數獨解答 (用於最終檢查)
+        const solution = [
+            [5,3,4,6,7,8,9,1,2],
+            [6,7,2,1,9,5,3,4,8],
+            [1,9,8,3,4,2,5,6,7],
+            [8,5,9,7,6,1,4,2,3],
+            [4,2,6,8,5,3,7,9,1],
+            [7,1,3,9,2,4,8,5,6],
+            [9,6,1,5,3,7,2,8,4],
+            [2,8,7,4,1,9,6,3,5],
+            [3,4,5,2,8,6,1,7,9]
+        ];
+
+        // 遊戲狀態 (複製謎題以便用戶修改)
+        let currentBoard = JSON.parse(JSON.stringify(puzzle));
+
+        const boardElement = document.getElementById('sudoku-board');
+        const statusMessage = document.getElementById('status-message');
+        const checkButton = document.getElementById('check-button');
+        const newGameButton = document.getElementById('new-game-button');
+
+        // 模態框元素
+        const modalOverlay = document.getElementById('modal-overlay');
+        const modalTitle = document.getElementById('modal-title');
+        const modalBody = document.getElementById('modal-body');
+        const modalCloseButton = document.getElementById('modal-close-button');
+
+        /**
+         * 顯示自定義模態框
+         * @param {string} title 標題
+         * @param {string} body 內容
+         * @param {string} color 顏色 ('success' 或 'error')
+         */
+        function showModal(title, body, color) {
+            modalTitle.textContent = title;
+            modalBody.textContent = body;
+            
+            // 根據顏色設置標題文字顏色
+            modalTitle.classList.remove('text-green-600', 'text-red-600');
+            if (color === 'success') {
+                modalTitle.classList.add('text-green-600');
+            } else if (color === 'error') {
+                modalTitle.classList.add('text-red-600');
+            }
+
+            modalOverlay.classList.remove('hidden');
+            modalOverlay.classList.add('flex');
+        }
+
+        /** 關閉模態框 */
+        function closeModal() {
+            modalOverlay.classList.remove('flex');
+            modalOverlay.classList.add('hidden');
+        }
+        
+        modalCloseButton.addEventListener('click', closeModal);
+        modalOverlay.addEventListener('click', (e) => {
+            if (e.target === modalOverlay) {
+                closeModal();
+            }
+        });
+
+
+        /**
+         * 檢查特定儲存格的數字是否違反數獨規則 (行、列、3x3方塊)
+         * @param {number} row 行索引 (0-8)
+         * @param {number} col 列索引 (0-8)
+         * @param {number} num 要檢查的數字
+         * @param {Array<Array<number>>} board 正在檢查的棋盤狀態
+         * @returns {boolean} 如果有效返回 true，否則返回 false (表示衝突)
+         */
+        function isValid(row, col, num, board) {
+            // 檢查行
+            for (let c = 0; c < 9; c++) {
+                if (c !== col && board[row][c] === num) return false;
+            }
+
+            // 檢查列
+            for (let r = 0; r < 9; r++) {
+                if (r !== row && board[r][col] === num) return false;
+            }
+
+            // 檢查 3x3 方塊
+            const boxStartRow = Math.floor(row / 3) * 3;
+            const boxStartCol = Math.floor(col / 3) * 3;
+
+            for (let r = 0; r < 3; r++) {
+                for (let c = 0; c < 3; c++) {
+                    const currentRow = boxStartRow + r;
+                    const currentCol = boxStartCol + c;
+                    
+                    // 排除當前儲存格
+                    if (currentRow !== row || currentCol !== col) {
+                        if (board[currentRow][currentCol] === num) return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        /**
+         * 渲染數獨棋盤
+         */
+        function renderBoard() {
+            boardElement.innerHTML = '';
+            statusMessage.textContent = '遊戲進行中...';
+
+            for (let r = 0; r < 9; r++) {
+                // 創建行容器
+                const rowDiv = document.createElement('div');
+                rowDiv.className = `contents ${r % 3 === 2 && r !== 8 ? 'row-group-end' : ''}`; // 3x3 粗線
+
+                for (let c = 0; c < 9; c++) {
+                    const value = currentBoard[r][c];
+                    const isFixed = puzzle[r][c] !== 0;
+
+                    const cellDiv = document.createElement('div');
+                    cellDiv.className = `grid-cell select-none ${isFixed ? 'fixed-cell' : 'user-cell'}`;
+
+                    if (isFixed) {
+                        // 固定數字
+                        cellDiv.textContent = value;
+                    } else {
+                        // 可輸入的格子
+                        const input = document.createElement('input');
+                        input.type = 'number';
+                        input.maxLength = 1;
+                        input.min = 1;
+                        input.max = 9;
+                        input.value = value === 0 ? '' : value;
+                        input.className = 'cell-input';
+                        input.setAttribute('data-row', r);
+                        input.setAttribute('data-col', c);
+                        
+                        // 確保只輸入 1-9 的數字
+                        input.oninput = handleInput;
+                        input.onfocus = handleFocus;
+                        input.onblur = handleBlur;
+
+                        cellDiv.appendChild(input);
+                    }
+
+                    // 處理 3x3 方塊的列邊界
+                    if (c % 3 === 2 && c !== 8) {
+                        cellDiv.style.borderRight = 'var(--border-thick)';
+                    }
+                    
+                    rowDiv.appendChild(cellDiv);
+                }
+                boardElement.appendChild(rowDiv);
+            }
+            // 初始渲染後檢查所有儲存格的有效性
+            checkAllCellsValidity();
+        }
+        
+        /**
+         * 處理輸入事件
+         */
+        function handleInput(event) {
+            const input = event.target;
+            const r = parseInt(input.getAttribute('data-row'));
+            const c = parseInt(input.getAttribute('data-col'));
+            
+            // 過濾非數字輸入，並限制長度為 1
+            input.value = input.value.replace(/[^1-9]/g, '');
+            if (input.value.length > 1) {
+                input.value = input.value.slice(0, 1);
+            }
+
+            const num = parseInt(input.value) || 0;
+            currentBoard[r][c] = num;
+
+            // 實時檢查有效性
+            checkAllCellsValidity();
+        }
+        
+        /**
+         * 突出顯示當前行、列和 3x3 方塊
+         */
+        function handleFocus(event) {
+            const r = parseInt(event.target.getAttribute('data-row'));
+            const c = parseInt(event.target.getAttribute('data-col'));
+
+            // 突出顯示行和列
+            for (let i = 0; i < 9; i++) {
+                const rowInput = document.querySelector(`input[data-row="${r}"][data-col="${i}"]`);
+                if (rowInput) rowInput.parentNode.classList.add('bg-indigo-100');
+                
+                const colInput = document.querySelector(`input[data-row="${i}"][data-col="${c}"]`);
+                if (colInput) colInput.parentNode.classList.add('bg-indigo-100');
+            }
+
+            // 突出顯示 3x3 方塊
+            const boxStartRow = Math.floor(r / 3) * 3;
+            const boxStartCol = Math.floor(c / 3) * 3;
+            for (let i = 0; i < 3; i++) {
+                for (let j = 0; j < 3; j++) {
+                    const boxInput = document.querySelector(`input[data-row="${boxStartRow + i}"][data-col="${boxStartCol + j}"]`);
+                    if (boxInput) boxInput.parentNode.classList.add('bg-indigo-100');
+                }
+            }
+            
+            // 確保當前格子不是錯誤色
+            if (!event.target.parentNode.classList.contains('error-cell')) {
+                 event.target.parentNode.classList.remove('bg-indigo-100');
+                 event.target.parentNode.classList.add('bg-indigo-200');
+            }
+        }
+        
+        /**
+         * 移除突出顯示
+         */
+        function handleBlur(event) {
+            // 移除所有突出顯示的背景色
+            document.querySelectorAll('.grid-cell').forEach(cell => {
+                cell.classList.remove('bg-indigo-100', 'bg-indigo-200');
+                
+                // 確保可輸入的格子保持其用戶背景色 (如果沒有錯誤)
+                const input = cell.querySelector('.cell-input');
+                if (input && !cell.classList.contains('error-cell')) {
+                    cell.classList.add('user-cell');
+                }
+            });
+        }
+
+        /**
+         * 檢查所有使用者輸入的儲存格，並應用錯誤樣式
+         */
+        function checkAllCellsValidity() {
+            let isBoardValid = true;
+
+            for (let r = 0; r < 9; r++) {
+                for (let c = 0; c < 9; c++) {
+                    const num = currentBoard[r][c];
+                    const cellDiv = document.querySelector(`input[data-row="${r}"][data-col="${c}"]`)?.parentNode;
+                    
+                    if (cellDiv) { // 僅處理使用者輸入的格子
+                        cellDiv.classList.remove('error-cell');
+                        cellDiv.classList.add('user-cell'); // 重新設置背景色
+
+                        if (num !== 0) {
+                            if (!isValid(r, c, num, currentBoard)) {
+                                cellDiv.classList.add('error-cell');
+                                cellDiv.classList.remove('user-cell');
+                                isBoardValid = false;
+                            }
+                        }
+                    }
+                }
+            }
+            return isBoardValid;
+        }
+
+        /**
+         * 檢查最終答案
+         */
+        function checkFinalSolution() {
+            // 1. 檢查所有輸入是否都有效 (沒有單獨的規則衝突)
+            const isBoardValid = checkAllCellsValidity();
+            
+            if (!isBoardValid) {
+                showModal('尚有錯誤', '請先修正所有紅色標記的單元格內的數字。', 'error');
+                statusMessage.textContent = '請修正錯誤 (紅色標記)';
+                return;
+            }
+
+            // 2. 檢查是否填滿所有空格
+            let isComplete = true;
+            for (let r = 0; r < 9; r++) {
+                for (let c = 0; c < 9; c++) {
+                    if (currentBoard[r][c] === 0) {
+                        isComplete = false;
+                        break;
+                    }
+                }
+                if (!isComplete) break;
+            }
+            
+            if (!isComplete) {
+                showModal('尚未完成', '棋盤尚未填滿，請完成所有空格再檢查。', 'error');
+                statusMessage.textContent = '尚未完成填寫';
+                return;
+            }
+
+            // 3. 檢查最終答案是否正確 (與 Solution 進行比較)
+            let isCorrect = true;
+            for (let r = 0; r < 9; r++) {
+                for (let c = 0; c < 9; c++) {
+                    if (currentBoard[r][c] !== solution[r][c]) {
+                        isCorrect = false;
+                        break;
+                    }
+                }
+                if (!isCorrect) break;
+            }
+
+            if (isCorrect) {
+                showModal('恭喜您！🎉', '您成功地解決了數獨謎題！太棒了！', 'success');
+                statusMessage.textContent = '✔️ 數獨已解決！';
+                // 鎖定所有輸入
+                document.querySelectorAll('.cell-input').forEach(input => input.disabled = true);
+            } else {
+                showModal('答案錯誤', '您目前的答案與正確解答不符。請再試試！', 'error');
+                statusMessage.textContent = '❌ 答案不正確';
+            }
+        }
+        
+        /**
+         * 開始新遊戲 (重置棋盤)
+         */
+        function newGame() {
+            // 重置 currentBoard 為初始謎題
+            currentBoard = JSON.parse(JSON.stringify(puzzle));
+            // 重新渲染並啟用所有輸入
+            document.querySelectorAll('.cell-input').forEach(input => input.disabled = false);
+            renderBoard();
+        }
+
+        // --- 事件監聽器 ---
+        checkButton.addEventListener('click', checkFinalSolution);
+        newGameButton.addEventListener('click', newGame);
+
+        // --- 啟動遊戲 ---
+        window.onload = renderBoard;
+        
+        // ----------------------------------------------------
+        // 為了遵循規範，雖然此應用程式不需要 API，但仍添加重試機制函式
+        // ----------------------------------------------------
+        async function fetchWithRetry(url, options = {}, retries = 3) {
+            for (let i = 0; i < retries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                    return response;
+                } catch (error) {
+                    if (i < retries - 1) {
+                        const delay = Math.pow(2, i) * 1000;
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                    } else {
+                        throw error;
+                    }
+                }
+            }
+        }
+    </script>
+</body>
+</html>
